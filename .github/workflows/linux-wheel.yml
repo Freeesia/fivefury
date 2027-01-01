@@ -1,6 +1,6 @@
 name: Linux wheel
 
-# Builds a manylinux x86_64 wheel from an upstream release tag and, when asked,
+# Builds a manylinux x86_64 or aarch64 wheel from an upstream release tag and, when asked,
 # publishes it as a release of this fork. Runs only when started by hand.
 on:
   workflow_dispatch:
@@ -9,8 +9,13 @@ on:
         description: Upstream release tag to build (for example v0.5.1)
         required: true
         type: string
+      arch:
+        description: CPU architecture of the wheel
+        required: true
+        type: choice
+        options: [x86_64, aarch64]
       release:
-        description: Publish the wheel as the release <tag>-linux of this fork
+        description: Publish the wheel as the release <tag>-linux (x86_64) or <tag>-linux-arm64 (aarch64) of this fork
         type: boolean
         default: false
 
@@ -19,8 +24,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    container: quay.io/pypa/manylinux_2_28_x86_64
+    runs-on: ${{ inputs.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: quay.io/pypa/manylinux_2_28_${{ inputs.arch }}
+    env:
+      # GCC fuses multiply-add on aarch64 by default, which changes the last bits compared with x86_64.
+      CFLAGS: -ffp-contract=off
+      CXXFLAGS: -ffp-contract=off
     steps:
       - uses: actions/checkout@v7
         with:
@@ -87,9 +96,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          ARCH: ${{ inputs.arch }}
+          SUFFIX: ${{ inputs.arch == 'aarch64' && 'linux-arm64' || 'linux' }}
         run: |
-          gh release create "${TAG}-linux" wheelhouse/* \
+          gh release create "${TAG}-${SUFFIX}" wheelhouse/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)" \
-            --title "${TAG} (Linux x86_64)" \
-            --notes "manylinux_2_28 x86_64 wheel built from ${TAG} of https://github.com/Hancapo/fivefury."
+            --title "${TAG} (Linux ${ARCH})" \
+            --notes "manylinux_2_28 ${ARCH} wheel built from ${TAG} of https://github.com/Hancapo/fivefury."
